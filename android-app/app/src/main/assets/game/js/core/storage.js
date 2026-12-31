@@ -1,0 +1,175 @@
+import { SHIPS_CONFIG } from '../config/ships.js';
+import { WEAPONS_CONFIG } from '../config/weapons.js';
+
+const STORAGE_KEY = 'neon_striker_save_v1';
+
+const DEFAULT_SAVE = {
+  coins: 150,
+  highScore: 0,
+  unlockedShips: ['cyber_dart'],
+  selectedShip: 'cyber_dart',
+  selectedWeapon: 'plasma',
+  weaponLevels: {
+    plasma: 1,
+    spread: 1,
+    laser: 1,
+    missile: 1,
+    lightning: 1,
+  },
+  soundEnabled: true,
+  githubRepo: 'TQUOC-dev/NeonStriker',
+};
+
+function cloneDefault() {
+  return JSON.parse(JSON.stringify(DEFAULT_SAVE));
+}
+
+function sanitizeSave(raw) {
+  const data = cloneDefault();
+  if (!raw || typeof raw !== 'object') return data;
+
+  if (Number.isFinite(raw.coins) && raw.coins >= 0) data.coins = Math.floor(raw.coins);
+  if (Number.isFinite(raw.highScore) && raw.highScore >= 0) data.highScore = Math.floor(raw.highScore);
+
+  if (Array.isArray(raw.unlockedShips)) {
+    const valid = raw.unlockedShips.filter((id) => Boolean(SHIPS_CONFIG[id]));
+    if (!valid.includes('cyber_dart')) valid.unshift('cyber_dart');
+    data.unlockedShips = [...new Set(valid)];
+  }
+
+  if (SHIPS_CONFIG[raw.selectedShip] && data.unlockedShips.includes(raw.selectedShip)) {
+    data.selectedShip = raw.selectedShip;
+  }
+  if (WEAPONS_CONFIG[raw.selectedWeapon]) {
+    data.selectedWeapon = raw.selectedWeapon;
+  }
+
+  if (raw.weaponLevels && typeof raw.weaponLevels === 'object') {
+    for (const id of Object.keys(WEAPONS_CONFIG)) {
+      const lv = Number(raw.weaponLevels[id]);
+      if (Number.isFinite(lv)) {
+        data.weaponLevels[id] = Math.max(1, Math.min(WEAPONS_CONFIG[id].maxLevel, Math.floor(lv)));
+      }
+    }
+  }
+
+  if (typeof raw.soundEnabled === 'boolean') data.soundEnabled = raw.soundEnabled;
+  if (typeof raw.githubRepo === 'string' && raw.githubRepo.includes('/')) {
+    data.githubRepo = raw.githubRepo.trim();
+  }
+  return data;
+}
+
+class SaveManager {
+  constructor() {
+    this.data = this.load();
+  }
+
+  load() {
+    try {
+      if (window.NeonNative && typeof window.NeonNative.loadSave === 'function') {
+        const nativeRaw = window.NeonNative.loadSave();
+        if (nativeRaw) {
+          const parsed = sanitizeSave(JSON.parse(nativeRaw));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+          return parsed;
+        }
+      }
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        return sanitizeSave(JSON.parse(raw));
+      }
+    } catch (_) {
+      // Fallback sang mặc định nếu dữ liệu cũ bị lỗi
+    }
+    return cloneDefault();
+  }
+
+  save() {
+    const json = JSON.stringify(this.data);
+    try {
+      localStorage.setItem(STORAGE_KEY, json);
+    } catch (_) {}
+    try {
+      if (window.NeonNative && typeof window.NeonNative.writeSave === 'function') {
+        window.NeonNative.writeSave(json);
+      }
+    } catch (_) {}
+  }
+
+  addCoins(amount) {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    this.data.coins += Math.floor(amount);
+    this.save();
+  }
+
+  updateHighScore(score) {
+    if (score > this.data.highScore) {
+      this.data.highScore = Math.floor(score);
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  isShipUnlocked(shipId) {
+    return this.data.unlockedShips.includes(shipId);
+  }
+
+  unlockShip(shipId) {
+    const cfg = SHIPS_CONFIG[shipId];
+    if (!cfg || this.isShipUnlocked(shipId)) return false;
+    if (this.data.coins < cfg.cost) return false;
+    this.data.coins -= cfg.cost;
+    this.data.unlockedShips.push(shipId);
+    this.data.selectedShip = shipId;
+    this.save();
+    return true;
+  }
+
+  selectShip(shipId) {
+    if (!this.isShipUnlocked(shipId)) return false;
+    this.data.selectedShip = shipId;
+    this.save();
+    return true;
+  }
+
+  selectWeapon(weaponId) {
+    if (!WEAPONS_CONFIG[weaponId]) return false;
+    this.data.selectedWeapon = weaponId;
+    this.save();
+    return true;
+  }
+
+  getWeaponLevel(weaponId) {
+    return this.data.weaponLevels[weaponId] || 1;
+  }
+
+  upgradeWeapon(weaponId) {
+    const cfg = WEAPONS_CONFIG[weaponId];
+    if (!cfg) return false;
+    const lv = this.getWeaponLevel(weaponId);
+    if (lv >= cfg.maxLevel) return false;
+    const cost = cfg.upgradeCosts[lv];
+    if (this.data.coins < cost) return false;
+    this.data.coins -= cost;
+    this.data.weaponLevels[weaponId] = lv + 1;
+    this.data.selectedWeapon = weaponId;
+    this.save();
+    return true;
+  }
+
+  setSoundEnabled(enabled) {
+    this.data.soundEnabled = Boolean(enabled);
+    this.save();
+  }
+
+  setGithubRepo(repo) {
+    if (repo && repo.includes('/')) {
+      this.data.githubRepo = repo.trim();
+      this.save();
+    }
+  }
+}
+
+export const storage = new SaveManager();

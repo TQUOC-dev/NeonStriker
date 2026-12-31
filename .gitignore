@@ -1,0 +1,34 @@
+# Node / Build / Temp
+node_modules/
+dist/
+build/
+.cache/
+*.log
+
+# Android / Gradle
+android-app/.gradle/
+android-app/.kotlin/
+android-app/local.properties
+android-app/**/build/
+*.apk
+*.aab
+*.ap_
+
+# Secrets & Keystores (NEVER commit)
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+.env
+.env.*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+__pycache__/
+*.pyc
+releases/

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050311" />
+  <title>NEON STRIKER</title>
+  <link rel="stylesheet" href="css/neon.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell frame-phone">
+    <button id="btn-toggle-frame" class="frame-toggle-btn" type="button" title="Chuyển khung điện thoại / Toàn màn hình">
+      📱 Khung ĐT
+    </button>
+
+    <div id="device-bezel" class="device-bezel">
+      <div class="device-speaker"></div>
+      <div id="game-stage" class="game-stage">
+        <canvas id="game-canvas"></canvas>
+
+        <!-- IN-GAME HUD -->
+        <div id="hud" class="hud hidden">
+          <div class="hud-top">
+            <div class="hud-vitals">
+              <div class="hp-row">
+                <span class="hp-label">HP</span>
+                <div class="hp-bar-track">
+                  <div id="hud-hp-fill" class="hp-bar-fill"></div>
+                </div>
+                <span id="hud-hp-text" class="hp-text">100/100</span>
+              </div>
+              <div class="shield-row">
+                <span class="shield-label">SHIELD</span>
+                <div id="hud-shields" class="shield-pips"></div>
+                <span id="hud-power-badge" class="power-badge">PWR Lv.1</span>
+              </div>
+            </div>
+
+            <div class="hud-center-meta">
+              <div id="hud-wave" class="wave-pill">WAVE 1</div>
+              <div id="hud-score" class="score-text">000000</div>
+            </div>
+
+            <div class="hud-actions">
+              <div class="coin-pill compact">
+                <span class="coin-dot">◈</span>
+                <span id="hud-coins">0</span>
+              </div>
+              <div class="hud-btn-row">
+                <button id="btn-hud-sound" class="icon-btn" type="button" aria-label="Âm thanh">🔊</button>
+                <button id="btn-pause" class="icon-btn" type="button" aria-label="Tạm dừng">⏸</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- BOSS BAR -->
+          <div id="boss-hud" class="boss-hud hidden">
+            <div class="boss-title-row">
+              <span id="boss-name" class="boss-name">CYBER OVERLORD</span>
+              <span id="boss-phase" class="boss-phase">PHASE 1</span>
+            </div>
+            <div class="boss-bar-track">
+              <div id="boss-hp-fill" class="boss-bar-fill"></div>
+            </div>
+          </div>
+
+          <!-- WAVE / BOSS WARNING BANNER -->
+          <div id="stage-banner" class="stage-banner hidden">
+            <div id="stage-banner-sub" class="banner-sub">INCOMING SQUADRON</div>
+            <div id="stage-banner-main" class="banner-main">WAVE 1</div>
+          </div>
+
+          <!-- BOTTOM RIGHT CONTROLS -->
+          <div class="hud-bottom-right">
+            <button id="btn-cycle-weapon" class="weapon-switch-btn" type="button" title="Đổi loại đầu đạn">
+              <span class="ws-tag">WEAPON</span>
+              <span id="hud-weapon-name" class="ws-name">PLASMA</span>
+            </button>
+            <button id="btn-emp" class="emp-btn" type="button" title="Kích hoạt Bom EMP (Space)">
+              <span class="emp-ring"></span>
+              <span class="emp-core">EMP</span>
+              <span id="hud-emp-count" class="emp-count">1</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- MAIN MENU -->
+        <div id="menu-screen" class="overlay-screen">
+          <div class="menu-topbar">
+            <div class="coin-pill">
+              <span class="coin-dot">◈</span>
+              <span id="menu-coins">0</span>
+            </div>
+            <div class="topbar-right">
+              <button id="btn-menu-ota" class="ghost-btn small" type="button">⟳ OTA</button>
+              <button id="btn-menu-sound" class="icon-btn" type="button" aria-label="Âm thanh">🔊</button>
+            </div>
+          </div>
+
+          <div class="menu-hero">
+            <div class="hero-kicker">CYBERNETIC SPACE SHOOTER</div>
+            <h1 class="game-title" data-text="NEON STRIKER">NEON<br /><span>STRIKER</span></h1>
+            <div class="highscore-chip">
+              <span>HIGH SCORE</span>
+              <strong id="menu-highscore">0</strong>
+            </div>
+          </div>
+
+          <div class="menu-ship-card">
+            <canvas id="menu-ship-canvas" width="140" height="120"></canvas>
+            <div class="menu-ship-info">
+              <div class="ship-tag">ACTIVE FIGHTER</div>
+              <div id="menu-ship-name" class="ship-title">Cyber Dart</div>
+              <div id="menu-weapon-chip" class="weapon-chip">Plasma • Lv.1</div>
+            </div>
+          </div>
+
+          <div class="menu-cta-group">
+            <button id="btn-play" class="neon-btn primary large" type="button">
+              <span>▶ PLAY MISSION</span>
+            </button>
+            <button id="btn-hangar" class="neon-btn secondary" type="button">
+              <span>⚙ HANGAR &amp; ARSENAL</span>
+            </button>
+          </div>
+
+          <div class="menu-footer-hint">
+            Kéo 1 ngón tay bất kỳ đâu để né đạn • Tàu tự động bắn
+          </div>
+        </div>
+
+        <!-- HANGAR SCREEN -->
+        <div id="hangar-screen" class="overlay-screen hidden">
+          <div class="hangar-header">
+            <button id="btn-hangar-back" class="ghost-btn" type="button">← TRỞ VỀ</button>
+            <h2>HANGAR</h2>
+            <div class="coin-pill">
+              <span class="coin-dot">◈</span>
+              <span id="hangar-coins">0</span>
+            </div>
+          </div>
+
+          <div class="hangar-preview-box">
+            <canvas id="hangar-preview-canvas" width="400" height="175"></canvas>
+            <div class="preview-caption">
+              <span id="preview-ship-badge" class="preview-badge">CYBER DART</span>
+              <span id="preview-weapon-badge" class="preview-badge alt">PLASMA Lv.1</span>
+            </div>
+          </div>
+
+          <div class="hangar-tabs">
+            <button id="tab-ships" class="tab-btn active" type="button">PHI THUYỀN (5)</button>
+            <button id="tab-weapons" class="tab-btn" type="button">ĐẦU ĐẠN (5)</button>
+          </div>
+
+          <div id="hangar-list" class="hangar-list"></div>
+        </div>
+
+        <!-- PAUSE MODAL -->
+        <div id="pause-modal" class="modal-backdrop hidden">
+          <div class="neon-modal">
+            <h3>TẠM DỪNG</h3>
+            <p class="modal-sub">Sẵn sàng quay lại vùng chiến sự?</p>
+            <div class="modal-actions">
+              <button id="btn-resume" class="neon-btn primary" type="button">TIẾP TỤC</button>
+              <button id="btn-restart" class="neon-btn secondary" type="button">CHƠI LẠI</button>
+              <button id="btn-quit-menu" class="ghost-btn" type="button">VỀ MÀN HÌNH CHÍNH</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- GAME OVER MODAL -->
+        <div id="gameover-modal" class="modal-backdrop hidden">
+          <div class="neon-modal gameover">
+            <div class="go-kicker">MISSION TERMINATED</div>
+            <h3>GAME OVER</h3>
+            <div class="go-stats">
+              <div class="stat-box">
+                <span>ĐIỂM SỐ</span>
+                <strong id="go-score">0</strong>
+              </div>
+              <div class="stat-box">
+                <span>ĐIỂM CAO</span>
+                <strong id="go-highscore">0</strong>
+              </div>
+              <div class="stat-box">
+                <span>WAVE ĐẠT</span>
+                <strong id="go-wave">1</strong>
+              </div>
+              <div class="stat-box gold">
+                <span>XU NHẶT ĐƯỢC</span>
+                <strong id="go-coins">+0</strong>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button id="btn-go-retry" class="neon-btn primary" type="button">CHƠI LẠI NGAY</button>
+              <button id="btn-go-hangar" class="neon-btn secondary" type="button">VÀO HANGAR NÂNG CẤP</button>
+              <button id="btn-go-menu" class="ghost-btn" type="button">MÀN HÌNH CHÍNH</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- OTA / GITHUB RELEASE UPDATE MODAL -->
+        <div id="ota-modal" class="modal-backdrop hidden">
+          <div class="neon-modal">
+            <h3>CẬP NHẬT TỪ XA (OTA)</h3>
+            <p id="ota-version-text" class="modal-sub">Phiên bản hiện tại: v1.0.0 (OTA #1)</p>
+            <div class="ota-field">
+              <label for="ota-repo-input">GitHub Repo (owner/repo)</label>
+              <input id="ota-repo-input" type="text" value="TQUOC-dev/NeonStriker" spellcheck="false" />
+            </div>
+            <div id="ota-status-box" class="ota-status">
+              Kiểm tra bản phát hành mới nhất từ GitHub Releases.
+            </div>
+            <div class="modal-actions">
+              <button id="btn-ota-check" class="neon-btn primary" type="button">KIỂM TRA CẬP NHẬT</button>
+              <button id="btn-ota-install" class="neon-btn secondary hidden" type="button">CÀI ĐẶT BẢN MỚI</button>
+              <button id="btn-ota-close" class="ghost-btn" type="button">ĐÓNG</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

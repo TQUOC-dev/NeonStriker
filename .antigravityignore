@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.gradle/
+android-app/.gradle/
+android-app/.kotlin/
+android-app/app/build/
+android-app/app/src/main/assets/
+releases/
+*.apk
+*.aab
+*.jks
+*.keystore
+__pycache__/
