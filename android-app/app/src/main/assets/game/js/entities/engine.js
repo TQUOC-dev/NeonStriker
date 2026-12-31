@@ -676,12 +676,14 @@ export class GameEngine {
       if (e.y <= startY && Math.abs(e.x - x) <= e.radius + halfW) {
         const { dmg, isCrit } = this._rollPlayerDamage(rawDamage);
         this._spawnBurst(e.x, e.y, color, 4, 110);
+        this._addFury(0.14);
         this._damageEnemyAt(i, dmg, isCrit);
       }
     }
     if (this.boss && this.boss.y <= startY && Math.abs(this.boss.x - x) <= this.boss.radius + halfW) {
       const { dmg, isCrit } = this._rollPlayerDamage(rawDamage);
       this._spawnBurst(x, this.boss.y + 18, color, 5, 130);
+      this._addFury(0.14);
       this._damageBoss(dmg, isCrit);
     }
   }
@@ -956,7 +958,7 @@ export class GameEngine {
 
   _onPlayerBulletImpact(bullet, hitX, hitY, dmg, primaryEnemy) {
     this._spawnBurst(hitX, hitY, bullet.color, 4, 120);
-    this._addFury(1.25);
+    this._addFury(bullet.kind === 'spread' ? 0.05 : 0.12);
 
     // Nova Cannon: vòng nổ xung kích diện rộng
     if (bullet.kind === 'nova') {
@@ -1070,7 +1072,7 @@ export class GameEngine {
       this.enemies.releaseAt(index);
 
       this.score += score;
-      this._addFury(type === 'cruiser' ? 11 : 6);
+      this._addFury(type === 'cruiser' ? 3.5 : 1.8);
       synth.playExplosion(type === 'cruiser');
       this._spawnBurst(ex, ey, col, type === 'cruiser' ? 22 : 13, 210);
       this._maybeSpawnDrop(ex, ey, coins, type === 'cruiser' ? 0.34 : 0.2);
@@ -1084,6 +1086,7 @@ export class GameEngine {
     if (!b) return;
     b.hp -= dmg;
     b.hitFlash = 0.05;
+    this._addFury(0.12);
     if (isCrit && Math.random() < 0.45) {
       this._spawnFloatingText(b.x + (Math.random() - 0.5) * 50, b.y, 'CRIT!', '#f0abfc', 14);
     }
@@ -1094,7 +1097,7 @@ export class GameEngine {
       this.score += b.score;
       this.runCoins += b.coins;
       storage.addCoins(b.coins);
-      this._addFury(35);
+      this._addFury(18);
       this.boss = null;
       synth.playExplosion(true);
       this._triggerShake(0.55, 13);
@@ -1251,11 +1254,11 @@ export class GameEngine {
         if (d.kind === 'coin') {
           this.runCoins += d.value;
           storage.addCoins(d.value);
-          this._addFury(5.5);
+          this._addFury(1.1);
           synth.playCoin();
           this._spawnFloatingText(d.x, d.y - 10, `+${d.value} XU`, '#00ffaa', 11);
         } else if (d.kind === 'power') {
-          this._addFury(10);
+          this._addFury(3.5);
           if (this.player.tempPower < 3) {
             this.player.tempPower += 1;
             this._spawnFloatingText(d.x, d.y - 14, 'OVERDRIVE +1', '#ff2e93', 13);
@@ -1265,7 +1268,7 @@ export class GameEngine {
           }
           synth.playPowerup();
         } else if (d.kind === 'shield') {
-          this._addFury(8);
+          this._addFury(2.5);
           if (this.player.shields < this.player.maxShield) {
             this.player.shields += 1;
             this._spawnFloatingText(d.x, d.y - 14, '+1 SHIELD', '#00f3ff', 13);
@@ -1275,7 +1278,7 @@ export class GameEngine {
           }
           synth.playPowerup();
         } else if (d.kind === 'emp') {
-          this._addFury(8);
+          this._addFury(2.5);
           if (this.player.empCount < 3) {
             this.player.empCount += 1;
             this._spawnFloatingText(d.x, d.y - 14, '+1 EMP BOMB', '#e879f9', 13);
