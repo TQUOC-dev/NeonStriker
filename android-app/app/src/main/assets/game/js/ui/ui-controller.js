@@ -1,8 +1,14 @@
 import { SHIPS_CONFIG, SHIPS_LIST } from '../config/ships.js';
 import { WEAPONS_CONFIG, WEAPONS_LIST, getWeaponUpgradeCost } from '../config/weapons.js';
+import { DIFFICULTIES_CONFIG, DIFFICULTIES_LIST } from '../config/difficulties.js';
 import { storage } from '../core/storage.js';
 import { synth } from '../audio/synth.js';
-import { drawPlayerShip, renderShipMiniPreview } from '../graphics/renderer.js';
+import {
+  drawPlayerShip,
+  renderShipMiniPreview,
+  renderShipCardThumbnail,
+  renderWeaponCardThumbnail,
+} from '../graphics/renderer.js';
 
 export class UIController {
   constructor(engine, updater) {
@@ -19,6 +25,7 @@ export class UIController {
 
     this._cacheElements();
     this._bindEvents();
+    this.renderDifficultySelector();
     this.refreshMenu();
     this.syncSoundIcons();
   }
@@ -37,6 +44,8 @@ export class UIController {
       menuShipCanvas: document.getElementById('menu-ship-canvas'),
       menuShipName: document.getElementById('menu-ship-name'),
       menuWeaponChip: document.getElementById('menu-weapon-chip'),
+      difficultyGrid: document.getElementById('difficulty-grid'),
+      difficultyDesc: document.getElementById('difficulty-desc'),
       btnMenuSound: document.getElementById('btn-menu-sound'),
       btnHudSound: document.getElementById('btn-hud-sound'),
 
@@ -52,7 +61,10 @@ export class UIController {
       hudHpText: document.getElementById('hud-hp-text'),
       hudShields: document.getElementById('hud-shields'),
       hudPowerBadge: document.getElementById('hud-power-badge'),
+      hudFuryFill: document.getElementById('hud-fury-fill'),
+      hudFuryText: document.getElementById('hud-fury-text'),
       hudWave: document.getElementById('hud-wave'),
+      hudDiff: document.getElementById('hud-diff'),
       hudScore: document.getElementById('hud-score'),
       hudCoins: document.getElementById('hud-coins'),
       hudWeaponName: document.getElementById('hud-weapon-name'),
@@ -179,7 +191,6 @@ export class UIController {
       this.engine.triggerEmp();
     });
 
-    // OTA Modal
     document.getElementById('btn-menu-ota').addEventListener('click', () => {
       synth.unlock();
       synth.playClick();
@@ -216,6 +227,36 @@ export class UIController {
     });
   }
 
+  renderDifficultySelector() {
+    const activeId = storage.data.difficulty || 'normal';
+    const activeCfg = DIFFICULTIES_CONFIG[activeId] || DIFFICULTIES_CONFIG.normal;
+    this.el.difficultyGrid.innerHTML = '';
+
+    for (const d of DIFFICULTIES_LIST) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSelected = d.id === activeCfg.id;
+      btn.className = `diff-btn ${isSelected ? 'active' : ''}`;
+      btn.textContent = d.name;
+      btn.dataset.diff = d.id;
+      if (isSelected) {
+        btn.style.borderColor = d.color;
+        btn.style.background = d.badgeBg;
+        btn.style.boxShadow = `0 0 12px ${d.color}55`;
+      }
+      btn.addEventListener('click', () => {
+        synth.unlock();
+        synth.playClick();
+        storage.setDifficulty(d.id);
+        this.renderDifficultySelector();
+      });
+      this.el.difficultyGrid.appendChild(btn);
+    }
+
+    this.el.difficultyDesc.textContent = activeCfg.desc;
+    this.el.difficultyDesc.style.color = activeCfg.color;
+  }
+
   syncSoundIcons() {
     const icon = storage.data.soundEnabled ? '🔊' : '🔇';
     this.el.btnMenuSound.textContent = icon;
@@ -234,6 +275,7 @@ export class UIController {
     this.el.menuShipName.style.color = ship.primaryColor;
     this.el.menuWeaponChip.textContent = `${weapon.name} • Lv.${wLv}`;
     renderShipMiniPreview(this.el.menuShipCanvas, ship.id, 0);
+    this.renderDifficultySelector();
   }
 
   showMenu() {
@@ -283,9 +325,9 @@ export class UIController {
         card.innerHTML = `
           <div class="item-card-top">
             <div class="item-title-wrap">
-              <span class="color-swatch" style="background:${ship.primaryColor};box-shadow:0 0 10px ${ship.primaryColor}"></span>
+              <canvas class="item-thumb" width="68" height="68"></canvas>
               <div>
-                <div class="item-name">${ship.name}</div>
+                <div class="item-name" style="color:${ship.primaryColor}">${ship.name}</div>
                 <div class="item-sub">${ship.role}</div>
               </div>
             </div>
@@ -303,6 +345,9 @@ export class UIController {
             <span class="passive-pill">Nội tại: ${ship.passiveLabel}</span>
           </div>
         `;
+
+        const thumb = card.querySelector('.item-thumb');
+        renderShipCardThumbnail(thumb, ship.id);
 
         card.addEventListener('click', (e) => {
           this.previewShipId = ship.id;
@@ -339,7 +384,7 @@ export class UIController {
         card.innerHTML = `
           <div class="item-card-top">
             <div class="item-title-wrap">
-              <span class="color-swatch" style="background:${w.color};box-shadow:0 0 10px ${w.color}"></span>
+              <canvas class="item-thumb" width="68" height="68"></canvas>
               <div>
                 <div class="item-name">${w.name} <small style="color:${w.color}">Lv.${lv}/${w.maxLevel}</small></div>
                 <div class="item-sub">${w.desc}</div>
@@ -355,6 +400,9 @@ export class UIController {
             </button>
           </div>
         `;
+
+        const thumb = card.querySelector('.item-thumb');
+        renderWeaponCardThumbnail(thumb, w.id);
 
         card.addEventListener('click', (e) => {
           this.previewWeaponId = w.id;
@@ -396,7 +444,6 @@ export class UIController {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Lưới nền nhẹ trong Hangar
     ctx.strokeStyle = 'rgba(0, 243, 255, 0.08)';
     ctx.lineWidth = 1;
     for (let x = 0; x < w; x += 28) {
@@ -418,7 +465,6 @@ export class UIController {
     const shipX = w * 0.5;
     const shipY = h * 0.68 + Math.sin(this.previewTime * 3) * 4;
 
-    // Bắn thử đạn ngay trên khung Preview
     this.previewFireTimer -= dt;
     if (this.previewFireTimer <= 0) {
       this.previewFireTimer = Math.max(0.14, weapon.baseCooldown);
@@ -426,8 +472,13 @@ export class UIController {
         for (let i = -2; i <= 2; i++) {
           this.previewBullets.push({ x: shipX, y: shipY - 22, vx: i * 55, vy: -290, color: weapon.color, kind: 'dot' });
         }
-      } else if (weapon.id === 'laser') {
+      } else if (weapon.id === 'laser' || weapon.id === 'railgun') {
         this.previewBullets.push({ x: shipX, y: shipY - 24, vx: 0, vy: -460, color: weapon.color, kind: 'beam' });
+      } else if (weapon.id === 'chakram') {
+        this.previewBullets.push({ x: shipX - 12, y: shipY - 20, vx: -45, vy: -300, color: weapon.color, kind: 'ring' });
+        this.previewBullets.push({ x: shipX + 12, y: shipY - 20, vx: 45, vy: -300, color: weapon.color, kind: 'ring' });
+      } else if (weapon.id === 'nova') {
+        this.previewBullets.push({ x: shipX, y: shipY - 22, vx: 0, vy: -280, color: weapon.color, kind: 'orb' });
       } else {
         this.previewBullets.push({ x: shipX - 8, y: shipY - 20, vx: 0, vy: -320, color: weapon.color, kind: 'dot' });
         this.previewBullets.push({ x: shipX + 8, y: shipY - 20, vx: 0, vy: -320, color: weapon.color, kind: 'dot' });
@@ -441,8 +492,18 @@ export class UIController {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       ctx.fillStyle = b.color;
+      ctx.strokeStyle = b.color;
       if (b.kind === 'beam') {
         ctx.fillRect(b.x - 2.5, b.y - 26, 5, 30);
+      } else if (b.kind === 'ring') {
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 6, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (b.kind === 'orb') {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 7, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.beginPath();
         ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
@@ -453,7 +514,7 @@ export class UIController {
     ctx.restore();
 
     drawPlayerShip(ctx, shipX, shipY, ship, this.previewTime, {
-      scale: 1.35,
+      scale: 1.32,
       shields: ship.startShield,
     });
   }
@@ -472,7 +533,21 @@ export class UIController {
     this.el.hudShields.innerHTML = pipsHtml;
 
     this.el.hudPowerBadge.textContent = `PWR Lv.${hud.powerLevel}`;
+
+    // Thanh Nộ & Trạng thái Bất Tử
+    const furyPct = Math.max(0, Math.min(100, hud.fury || 0));
+    this.el.hudFuryFill.style.width = `${furyPct}%`;
+    this.el.hudFuryFill.classList.toggle('active', Boolean(hud.furyActive));
+    this.el.hudFuryText.textContent = hud.furyActive ? 'BẤT TỬ!' : `${furyPct}%`;
+
     this.el.hudWave.textContent = hud.boss ? `BOSS W${hud.wave}` : `WAVE ${hud.wave}`;
+    if (hud.difficulty) {
+      this.el.hudDiff.textContent = hud.difficulty.shortName;
+      this.el.hudDiff.style.borderColor = hud.difficulty.color;
+      this.el.hudDiff.style.color = hud.difficulty.color;
+      this.el.hudDiff.style.background = hud.difficulty.badgeBg;
+    }
+
     this.el.hudScore.textContent = String(hud.score).padStart(6, '0');
     this.el.hudCoins.textContent = hud.coins.toLocaleString('en-US');
 

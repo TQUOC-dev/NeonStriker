@@ -1,6 +1,6 @@
 /**
  * Web Audio API Procedural Synthesizer — không cần file mp3 bên ngoài.
- * Tự tổng hợp âm thanh bắn 5 loại vũ khí, nổ địch/Boss, nhặt xu, khiên, EMP và còi Boss.
+ * Tự tổng hợp âm thanh bắn 8 loại vũ khí, Siêu Nộ Mega Laser, nổ địch/Boss, nhặt xu, khiên, EMP và còi Boss.
  */
 class SoundSynthesizer {
   constructor() {
@@ -84,6 +84,24 @@ class SoundSynthesizer {
       osc.frequency.exponentialRampToValueAtTime(520, now + 0.11);
       gain.gain.setValueAtTime(0.11, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    } else if (weaponId === 'chakram') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(720, now);
+      osc.frequency.exponentialRampToValueAtTime(1320, now + 0.09);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    } else if (weaponId === 'nova') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(85, now + 0.14);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    } else if (weaponId === 'railgun') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1650, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.13);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     } else {
       // lightning
       osc.type = 'sawtooth';
@@ -96,7 +114,27 @@ class SoundSynthesizer {
     osc.connect(gain);
     gain.connect(this.master);
     osc.start(now);
-    osc.stop(now + 0.13);
+    osc.stop(now + 0.16);
+  }
+
+  playFuryActivate() {
+    if (!this._canPlay()) return;
+    const now = this.ctx.currentTime;
+    const freqs = [330, 440, 660, 880, 1320];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const t = now + idx * 0.045;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.4, t + 0.25);
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
   }
 
   playHit() {

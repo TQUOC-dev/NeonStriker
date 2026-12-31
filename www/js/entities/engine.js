@@ -1,5 +1,6 @@
 import { SHIPS_CONFIG } from '../config/ships.js';
 import { WEAPONS_CONFIG } from '../config/weapons.js';
+import { DIFFICULTIES_CONFIG } from '../config/difficulties.js';
 import { ENEMY_TYPES, buildWavePlan } from '../config/waves.js';
 import { ObjectPool } from '../core/pool.js';
 import { storage } from '../core/storage.js';
@@ -7,6 +8,7 @@ import { synth } from '../audio/synth.js';
 import { SpaceBackground } from '../graphics/background.js';
 import {
   drawPlayerShip,
+  drawFuryMegaLaser,
   drawEnemy,
   drawBoss,
   drawPlayerBullets,
@@ -15,6 +17,7 @@ import {
   drawDrops,
   drawParticles,
   drawFloatingTexts,
+  drawWatermark,
 } from '../graphics/renderer.js';
 
 export class GameEngine {
@@ -29,8 +32,8 @@ export class GameEngine {
     this.dpr = 1;
     this.bg = new SpaceBackground(this.w, this.h);
 
-    // Object Pools cố định
-    this.playerBullets = new ObjectPool(320, () => ({
+    // Object Pools cố định (60 FPS, không tạo rác GC)
+    this.playerBullets = new ObjectPool(340, () => ({
       kind: 'plasma',
       x: 0,
       y: 0,
@@ -43,19 +46,23 @@ export class GameEngine {
       life: 2,
       smokeTimer: 0,
       pierceLeft: 1,
+      bouncesLeft: 0,
+      lastHitId: -1,
     }));
 
-    this.enemyBullets = new ObjectPool(480, () => ({
+    this.enemyBullets = new ObjectPool(520, () => ({
       x: 0,
       y: 0,
       vx: 0,
       vy: 0,
       radius: 5,
-      color: '#ff2e93',
+      color: '#ff1744',
+      shape: 'spike',
       life: 8,
     }));
 
-    this.enemies = new ObjectPool(80, () => ({
+    this.enemies = new ObjectPool(90, () => ({
+      uid: 0,
       type: 'drone',
       formation: 'v_shape',
       index: 0,
@@ -81,7 +88,7 @@ export class GameEngine {
       hitFlash: 0,
     }));
 
-    this.particles = new ObjectPool(480, () => ({
+    this.particles = new ObjectPool(500, () => ({
       x: 0,
       y: 0,
       vx: 0,
@@ -92,7 +99,7 @@ export class GameEngine {
       maxLife: 0.4,
     }));
 
-    this.drops = new ObjectPool(80, () => ({
+    this.drops = new ObjectPool(90, () => ({
       kind: 'coin',
       x: 0,
       y: 0,
@@ -100,9 +107,10 @@ export class GameEngine {
       vy: 80,
       value: 1,
       life: 14,
+      magnetized: false,
     }));
 
-    this.beams = new ObjectPool(48, () => ({
+    this.beams = new ObjectPool(56, () => ({
       kind: 'laser',
       x1: 0,
       y1: 0,
@@ -115,7 +123,7 @@ export class GameEngine {
       seed: 0,
     }));
 
-    this.floatingTexts = new ObjectPool(40, () => ({
+    this.floatingTexts = new ObjectPool(48, () => ({
       x: 0,
       y: 0,
       vy: -36,
@@ -126,13 +134,14 @@ export class GameEngine {
       maxLife: 0.7,
     }));
 
-    this.state = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
+    this.state = 'menu';
     this.time = 0;
     this.lastFrame = 0;
     this.rafId = null;
+    this.nextEnemyUid = 1;
 
-    // Trạng thái trận đấu
     this.shipCfg = SHIPS_CONFIG.cyber_dart;
+    this.diffCfg = DIFFICULTIES_CONFIG.normal;
     this.weaponId = 'plasma';
     this.player = {
       x: 225,
@@ -144,8 +153,13 @@ export class GameEngine {
       empCount: 1,
       tempPower: 0,
       fireTimer: 0,
-      voidLaserTimer: 0,
+      voidLaserTimer: 2.0,
+      stingerTimer: 1.1,
       invulnTimer: 0,
+      fury: 0,
+      furyActive: false,
+      furyTimer: 0,
+      furyBeamTick: 0,
     };
 
     this.score = 0;
@@ -193,6 +207,7 @@ export class GameEngine {
 
   startMatch() {
     this.shipCfg = SHIPS_CONFIG[storage.data.selectedShip] || SHIPS_CONFIG.cyber_dart;
+    this.diffCfg = DIFFICULTIES_CONFIG[storage.data.difficulty] || DIFFICULTIES_CONFIG.normal;
     this.weaponId = storage.data.selectedWeapon || 'plasma';
 
     this.playerBullets.clear();
@@ -203,18 +218,29 @@ export class GameEngine {
     this.beams.clear();
     this.floatingTexts.clear();
 
+    const startShield = Math.min(
+      this.shipCfg.maxShield,
+      this.shipCfg.startShield + (this.diffCfg.bonusStartShield || 0)
+    );
+    const startEmp = this.shipCfg.passiveKey === 'valkyrie_fury' ? 2 : 1;
+
     this.player = {
       x: this.w * 0.5,
       y: this.h - 115,
       hp: this.shipCfg.hp,
       maxHp: this.shipCfg.hp,
-      shields: this.shipCfg.startShield,
+      shields: startShield,
       maxShield: this.shipCfg.maxShield,
-      empCount: 1,
+      empCount: startEmp,
       tempPower: 0,
       fireTimer: 0,
       voidLaserTimer: this.shipCfg.voidLaserInterval || 2.0,
+      stingerTimer: this.shipCfg.stingerInterval || 1.1,
       invulnTimer: 1.0,
+      fury: 0,
+      furyActive: false,
+      furyTimer: 0,
+      furyBeamTick: 0,
     };
 
     this.score = 0;
@@ -231,9 +257,7 @@ export class GameEngine {
   }
 
   pause() {
-    if (this.state === 'playing') {
-      this.state = 'paused';
-    }
+    if (this.state === 'playing') this.state = 'paused';
   }
 
   resume() {
@@ -260,7 +284,13 @@ export class GameEngine {
     this.weaponId = keys[(idx + 1) % keys.length];
     storage.selectWeapon(this.weaponId);
     synth.playClick();
-    this._spawnFloatingText(this.player.x, this.player.y - 34, WEAPONS_CONFIG[this.weaponId].shortName, WEAPONS_CONFIG[this.weaponId].color, 13);
+    this._spawnFloatingText(
+      this.player.x,
+      this.player.y - 34,
+      WEAPONS_CONFIG[this.weaponId].shortName,
+      WEAPONS_CONFIG[this.weaponId].color,
+      13
+    );
     this._syncHud(true);
   }
 
@@ -270,7 +300,6 @@ export class GameEngine {
     synth.playEmp();
     this._triggerShake(0.38, 10);
 
-    // Sóng xung kích EMP toàn màn hình
     const bm = this.beams.acquire();
     bm.kind = 'emp';
     bm.x1 = this.player.x;
@@ -282,16 +311,13 @@ export class GameEngine {
     bm.life = 0.45;
     bm.maxLife = 0.45;
 
-    // Xóa sạch 100% đạn địch trên màn hình thành hạt sáng
     for (let i = this.enemyBullets.active.length - 1; i >= 0; i--) {
       const eb = this.enemyBullets.active[i];
       this._spawnBurst(eb.x, eb.y, '#00f3ff', 2, 70);
       this.enemyBullets.releaseAt(i);
     }
 
-    // Gây sát thương diện rộng cho toàn bộ kẻ địch & Boss
     for (let i = this.enemies.active.length - 1; i >= 0; i--) {
-      const e = this.enemies.active[i];
       this._damageEnemyAt(i, 95, false);
     }
     if (this.boss) {
@@ -303,6 +329,70 @@ export class GameEngine {
     return true;
   }
 
+  _addFury(amount) {
+    if (this.player.furyActive || this.state !== 'playing') return;
+    const gain = amount * (this.shipCfg.furyGainMult || 1) * (this.diffCfg.furyGainMult || 1);
+    this.player.fury = Math.min(100, this.player.fury + gain);
+    if (this.player.fury >= 100) {
+      this._activateFuryMode();
+    }
+  }
+
+  _activateFuryMode() {
+    this.player.fury = 100;
+    this.player.furyActive = true;
+    this.player.furyTimer = this.shipCfg.furyDuration || 5.5;
+    this.player.furyBeamTick = 0;
+    synth.playFuryActivate();
+    this._triggerShake(0.32, 8);
+    this.bg.triggerWarp(3.2);
+    this._spawnFloatingText(this.w * 0.5, this.h * 0.38, 'SIÊU NỘ: BẤT TỬ & MEGA LASER!', '#ffd43b', 16);
+    this._syncHud(true);
+  }
+
+  _updateFuryMode(dt) {
+    if (!this.player.furyActive) return;
+    this.player.furyTimer -= dt;
+    const totalDur = this.shipCfg.furyDuration || 5.5;
+    this.player.fury = Math.max(0, (this.player.furyTimer / totalDur) * 100);
+
+    // Tia Mega Laser đốt sát thương liên tục toàn bộ địch trên cột thẳng đứng
+    this.player.furyBeamTick -= dt;
+    if (this.player.furyBeamTick <= 0) {
+      this.player.furyBeamTick = 0.075;
+      const beamHalfW = 44;
+      const px = this.player.x;
+      const py = this.player.y - 20;
+
+      for (let i = this.enemies.active.length - 1; i >= 0; i--) {
+        const e = this.enemies.active[i];
+        if (e.y <= py && Math.abs(e.x - px) <= e.radius + beamHalfW) {
+          this._spawnBurst(e.x, e.y, '#ffd43b', 3, 130);
+          this._damageEnemyAt(i, 30 * this.shipCfg.damage, false);
+        }
+      }
+      if (this.boss && this.boss.y <= py && Math.abs(this.boss.x - px) <= this.boss.radius + beamHalfW) {
+        this._spawnBurst(px, this.boss.y + 24, '#ffd43b', 4, 150);
+        this._damageBoss(38 * this.shipCfg.damage, false);
+      }
+    }
+
+    if (this.player.furyTimer <= 0) {
+      this.player.furyActive = false;
+      this.player.fury = 0;
+      this.player.invulnTimer = 1.0;
+      // Xóa đạn gần tàu khi vừa tắt Nộ để an toàn
+      for (let i = this.enemyBullets.active.length - 1; i >= 0; i--) {
+        const eb = this.enemyBullets.active[i];
+        if (Math.hypot(eb.x - this.player.x, eb.y - this.player.y) < 160) {
+          this._spawnBurst(eb.x, eb.y, '#ffd43b', 2, 60);
+          this.enemyBullets.releaseAt(i);
+        }
+      }
+      this._syncHud(true);
+    }
+  }
+
   _advanceNextWave() {
     this.wave += 1;
     this.waveTime = 0;
@@ -310,7 +400,6 @@ export class GameEngine {
     this.waveClearDelay = 0;
     this.bg.triggerWarp(2.2);
 
-    // Nội tại Emerald Titan: hồi +1 lớp khiên mỗi khi qua 2 Wave (Wave 3, 5, 7...)
     if (this.shipCfg.passiveKey === 'shield_regen_2waves' && this.wave > 1 && (this.wave - 1) % 2 === 0) {
       if (this.player.shields < this.player.maxShield) {
         this.player.shields += 1;
@@ -318,7 +407,7 @@ export class GameEngine {
       }
     }
 
-    this.wavePlan = buildWavePlan(this.wave, this.w);
+    this.wavePlan = buildWavePlan(this.wave, this.w, this.diffCfg);
     if (this.wavePlan.isBoss) {
       this._spawnBoss(this.wavePlan.boss);
       synth.playBossWarning();
@@ -367,7 +456,6 @@ export class GameEngine {
     if (this.shakeTimer > 0) this.shakeTimer -= dt;
     if (this.player.invulnTimer > 0) this.player.invulnTimer -= dt;
 
-    // 1. Di chuyển phi thuyền theo độ lệch ngón tay
     const baseSpeed = 320 * this.shipCfg.speed;
     const delta = this.input.consumeDelta(dt, baseSpeed);
     const maxStep = 45 * this.shipCfg.speed;
@@ -376,29 +464,16 @@ export class GameEngine {
     this.player.x = Math.max(24, Math.min(this.w - 24, this.player.x));
     this.player.y = Math.max(82, Math.min(this.h - 42, this.player.y));
 
-    // 2. Tự động bắn vũ khí chính + nội tại Void Laser
+    this._updateFuryMode(dt);
     this._updateShooting(dt);
-
-    // 3. Sinh kẻ địch theo đội hình Wave
     this._updateWaveSpawns(dt);
-
-    // 4. Cập nhật Kẻ địch & Boss
     this._updateEnemies(dt);
     this._updateBoss(dt);
-
-    // 5. Cập nhật Đạn người chơi & va chạm
     this._updatePlayerBullets(dt);
-
-    // 6. Cập nhật Đạn địch & va chạm tàu
     this._updateEnemyBullets(dt);
-
-    // 7. Cập nhật Vật phẩm rơi (tự hút xu)
     this._updateDrops(dt);
-
-    // 8. Cập nhật Tia laser/sét, hạt nổ và chữ nổi
     this._updateEffects(dt);
 
-    // 9. Kiểm tra qua Wave
     const waveFinished =
       this.wavePlan &&
       this.spawnCursor >= this.wavePlan.spawns.length &&
@@ -432,17 +507,25 @@ export class GameEngine {
     if (this.player.fireTimer <= 0) {
       this.player.fireTimer = cooldown;
       this._fireMainWeapon(wCfg, effLv);
-      synth.playShot(this.weaponId);
+      if (!this.player.furyActive) synth.playShot(this.weaponId);
     }
 
-    // Nội tại Void Phantom: tự bắn cặp Void Laser xuyên thấu mỗi 2s
-    if (this.shipCfg.passiveKey === 'crit_void_laser') {
+    if (this.shipCfg.voidLaserInterval) {
       this.player.voidLaserTimer -= dt;
       if (this.player.voidLaserTimer <= 0) {
-        this.player.voidLaserTimer = this.shipCfg.voidLaserInterval || 2.0;
+        this.player.voidLaserTimer = this.shipCfg.voidLaserInterval;
         this._firePiercingLaserLine(this.player.x - 14, this.player.y - 16, 36 * this.shipCfg.damage, 4.5, '#c039ff');
         this._firePiercingLaserLine(this.player.x + 14, this.player.y - 16, 36 * this.shipCfg.damage, 4.5, '#c039ff');
         synth.playShot('laser');
+      }
+    }
+
+    if (this.shipCfg.passiveKey === 'twin_stinger') {
+      this.player.stingerTimer -= dt;
+      if (this.player.stingerTimer <= 0) {
+        this.player.stingerTimer = this.shipCfg.stingerInterval || 1.1;
+        this._spawnPlayerBullet('railgun', this.player.x - 12, this.player.y - 14, -22, -880, 26 * this.shipCfg.damage, 4, '#facc15', 2);
+        this._spawnPlayerBullet('railgun', this.player.x + 12, this.player.y - 14, 22, -880, 26 * this.shipCfg.damage, 4, '#facc15', 2);
       }
     }
   }
@@ -460,7 +543,6 @@ export class GameEngine {
     const baseDmg = wCfg.baseDamage * levelScale;
 
     if (this.weaponId === 'plasma') {
-      // 1-2-3-5 tia tùy cấp nâng cấp
       const streams = effLv >= 5 ? 5 : effLv >= 3 ? 3 : effLv >= 2 ? 2 : 1;
       if (streams === 1) {
         this._spawnPlayerBullet('plasma', px, py, 0, -720, baseDmg, 5, wCfg.color);
@@ -487,7 +569,6 @@ export class GameEngine {
         }
       }
     } else if (this.weaponId === 'spread') {
-      // 5 -> 7 -> 9 viên hình quạt
       const pellets = effLv >= 5 ? 9 : effLv >= 3 ? 7 : 5;
       const spreadArc = effLv >= 5 ? 0.88 : 0.72;
       for (let i = 0; i < pellets; i++) {
@@ -516,21 +597,40 @@ export class GameEngine {
       const count = effLv >= 5 ? 4 : effLv >= 3 ? 3 : 2;
       for (let i = 0; i < count; i++) {
         const offset = (i - (count - 1) / 2) * 16;
-        const b = this._spawnPlayerBullet(
-          'missile',
-          px + offset,
-          py + 4,
-          offset * 6,
-          -390,
-          baseDmg * 0.9,
-          6,
-          wCfg.color
-        );
+        const b = this._spawnPlayerBullet('missile', px + offset, py + 4, offset * 6, -390, baseDmg * 0.9, 6, wCfg.color);
         b.speed = 460;
         b.life = 2.8;
       }
+    } else if (this.weaponId === 'chakram') {
+      const count = effLv >= 4 ? 3 : 2;
+      for (let i = 0; i < count; i++) {
+        const angle = (i - (count - 1) / 2) * 0.32;
+        const b = this._spawnPlayerBullet(
+          'chakram',
+          px + Math.sin(angle) * 12,
+          py,
+          Math.sin(angle) * 540,
+          -Math.cos(angle) * 540,
+          baseDmg * 0.95,
+          8,
+          wCfg.color,
+          3
+        );
+        b.bouncesLeft = 2;
+      }
+    } else if (this.weaponId === 'nova') {
+      const count = effLv >= 4 ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const ox = count === 2 ? (i === 0 ? -12 : 12) : 0;
+        this._spawnPlayerBullet('nova', px + ox, py, ox * 2, -520, baseDmg * 1.15, 8.5, wCfg.color);
+      }
+    } else if (this.weaponId === 'railgun') {
+      const count = effLv >= 4 ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const ox = count === 2 ? (i === 0 ? -10 : 10) : 0;
+        this._spawnPlayerBullet('railgun', px + ox, py, 0, -980, baseDmg * 1.1, 5.5, wCfg.color, 2);
+      }
     } else {
-      // Chain Lightning
       const bolts = effLv >= 4 ? 2 : 1;
       for (let i = 0; i < bolts; i++) {
         const offset = bolts === 2 ? (i === 0 ? -10 : 10) : 0;
@@ -539,7 +639,7 @@ export class GameEngine {
     }
   }
 
-  _spawnPlayerBullet(kind, x, y, vx, vy, damage, radius, color) {
+  _spawnPlayerBullet(kind, x, y, vx, vy, damage, radius, color, pierceLeft = 1) {
     const b = this.playerBullets.acquire();
     b.kind = kind;
     b.x = x;
@@ -550,9 +650,11 @@ export class GameEngine {
     b.damage = damage;
     b.radius = radius;
     b.color = color;
-    b.life = 2.2;
+    b.life = 2.4;
     b.smokeTimer = 0;
-    b.pierceLeft = 1;
+    b.pierceLeft = pierceLeft;
+    b.bouncesLeft = 0;
+    b.lastHitId = -1;
     return b;
   }
 
@@ -594,6 +696,7 @@ export class GameEngine {
 
       const tCfg = ENEMY_TYPES[spec.type];
       const e = this.enemies.acquire();
+      e.uid = this.nextEnemyUid++;
       e.type = spec.type;
       e.formation = spec.formation;
       e.index = spec.index;
@@ -607,13 +710,14 @@ export class GameEngine {
       e.radius = tCfg.radius;
       e.hp = Math.round(tCfg.baseHp * spec.hpScale);
       e.maxHp = e.hp;
-      e.score = tCfg.score;
-      e.coins = tCfg.coins;
+      e.score = Math.round(tCfg.score * (this.diffCfg.scoreMult || 1));
+      e.coins = Math.max(1, Math.round(tCfg.coins * (this.diffCfg.coinMult || 1)));
       e.color = tCfg.color;
       e.accent = tCfg.accent;
-      e.fireInterval = Math.max(1.1, tCfg.fireInterval - this.wave * 0.04);
-      e.fireTimer = 0.8 + Math.random() * 1.4;
-      e.bulletSpeed = tCfg.bulletSpeed + Math.min(90, this.wave * 5);
+      const fireDiv = this.diffCfg.fireRateMult || 1;
+      e.fireInterval = Math.max(0.75, (tCfg.fireInterval - this.wave * 0.04) / fireDiv);
+      e.fireTimer = (0.7 + Math.random() * 1.3) / fireDiv;
+      e.bulletSpeed = (tCfg.bulletSpeed + Math.min(95, this.wave * 5)) * (this.diffCfg.bulletSpeedMult || 1);
       e.age = 0;
       e.tilt = 0;
       e.hitFlash = 0;
@@ -626,7 +730,6 @@ export class GameEngine {
       e.age += dt;
       if (e.hitFlash > 0) e.hitFlash -= dt;
 
-      // Bay vào vị trí đội hình mượt mà rồi chuyển động theo đội hình (chữ V / ziczac / vòng tròn / gọng kìm)
       let targetX = e.homeX;
       let targetY = e.homeY;
       if (e.age < 1.1) {
@@ -661,22 +764,37 @@ export class GameEngine {
         e.tilt = Math.max(-0.4, Math.min(0.4, (e.x - prevX) * 0.1));
       }
 
-      // Địch bắn đạn
+      // Địch bắn đạn ĐỎ/HỒNG GAI NHỌN (dễ phân biệt tuyệt đối với hạt vàng)
       e.fireTimer -= dt;
       if (e.fireTimer <= 0 && e.y > 30 && e.y < this.h * 0.72) {
         e.fireTimer = e.fireInterval * (0.85 + Math.random() * 0.35);
-        if (e.type === 'cruiser') {
-          const baseA = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+        const aim = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+        if (e.type === 'cruiser' || (this.diffCfg.extraBullets && e.type === 'interceptor')) {
+          const spread = e.type === 'cruiser' ? 0.24 : 0.18;
           for (let k = -1; k <= 1; k++) {
-            this._spawnEnemyBullet(e.x, e.y + 12, Math.cos(baseA + k * 0.24) * e.bulletSpeed, Math.sin(baseA + k * 0.24) * e.bulletSpeed, 5.2, '#c084fc');
+            this._spawnEnemyBullet(
+              e.x,
+              e.y + 12,
+              Math.cos(aim + k * spread) * e.bulletSpeed,
+              Math.sin(aim + k * spread) * e.bulletSpeed,
+              5.4,
+              '#ff0055',
+              e.type === 'cruiser' ? 'star' : 'spike'
+            );
           }
         } else {
-          const a = Math.atan2(this.player.y - e.y, this.player.x - e.x);
-          this._spawnEnemyBullet(e.x, e.y + 10, Math.cos(a) * e.bulletSpeed, Math.sin(a) * e.bulletSpeed, 4.6, e.color);
+          this._spawnEnemyBullet(
+            e.x,
+            e.y + 10,
+            Math.cos(aim) * e.bulletSpeed,
+            Math.sin(aim) * e.bulletSpeed,
+            4.8,
+            '#ff1744',
+            'spike'
+          );
         }
       }
 
-      // Va chạm trực tiếp với tàu người chơi
       const hitDist = e.radius + this.shipCfg.hitbox;
       if (Math.hypot(e.x - this.player.x, e.y - this.player.y) < hitDist) {
         this._damagePlayer(24);
@@ -701,41 +819,41 @@ export class GameEngine {
     b.y = b.targetY + Math.sin(b.age * 2.0) * 14;
 
     b.patternTimer += dt;
-    if (b.patternTimer >= 5.5) {
+    if (b.patternTimer >= 5.2) {
       b.patternTimer = 0;
       b.patternIdx = (b.patternIdx + 1) % 3;
     }
 
-    const phase2 = b.hp < b.maxHp * 0.5;
+    const phase2 = b.hp < b.maxHp * 0.5 || Boolean(this.diffCfg.hellPatterns);
+    const spdMult = this.diffCfg.bulletSpeedMult || 1.0;
+    const rateDiv = this.diffCfg.fireRateMult || 1.0;
+
     b.fireTimer -= dt;
     if (b.fireTimer <= 0) {
       if (b.patternIdx === 0) {
-        // Hoa thị xoắn ốc kép với khe hở xoay đều
-        b.fireTimer = phase2 ? 0.16 : 0.21;
+        b.fireTimer = (phase2 ? 0.16 : 0.21) / rateDiv;
         b.spiralAngle += 0.34;
         const arms = phase2 ? 5 : 4;
         for (let k = 0; k < arms; k++) {
           const a = b.spiralAngle + (k * Math.PI * 2) / arms;
-          this._spawnEnemyBullet(b.x, b.y + 12, Math.cos(a) * 175, Math.sin(a) * 175, 5.5, '#ff1e8a');
+          this._spawnEnemyBullet(b.x, b.y + 12, Math.cos(a) * 175 * spdMult, Math.sin(a) * 175 * spdMult, 5.5, '#ff1744', 'spike');
         }
       } else if (b.patternIdx === 1) {
-        // Vòng đạn hoa thị có 3 cổng thoát an toàn rộng rãi
-        b.fireTimer = phase2 ? 0.85 : 1.05;
+        b.fireTimer = (phase2 ? 0.85 : 1.05) / rateDiv;
         b.spiralAngle += 0.42;
         const total = 24;
         for (let k = 0; k < total; k++) {
-          if (k % 8 === 0 || k % 8 === 1) continue; // Chừa 3 khe hở lớn để người chơi lách
+          if (k % 8 === 0 || k % 8 === 1) continue;
           const a = b.spiralAngle + (k * Math.PI * 2) / total;
-          this._spawnEnemyBullet(b.x, b.y + 10, Math.cos(a) * 165, Math.sin(a) * 165, 5.6, '#ffd43b');
+          this._spawnEnemyBullet(b.x, b.y + 10, Math.cos(a) * 165 * spdMult, Math.sin(a) * 165 * spdMult, 5.8, '#ff0055', 'star');
         }
       } else {
-        // Rèm quạt giao thoa từ 2 pháo phụ + tia trung tâm
-        b.fireTimer = phase2 ? 0.42 : 0.55;
+        b.fireTimer = (phase2 ? 0.42 : 0.55) / rateDiv;
         const aim = Math.atan2(this.player.y - b.y, this.player.x - b.x);
         for (let k = -2; k <= 2; k++) {
           const a = aim + k * 0.22;
-          this._spawnEnemyBullet(b.x - 46, b.y + 18, Math.cos(a) * 205, Math.sin(a) * 205, 5, '#00f3ff');
-          this._spawnEnemyBullet(b.x + 46, b.y + 18, Math.cos(a) * 205, Math.sin(a) * 205, 5, '#c039ff');
+          this._spawnEnemyBullet(b.x - 46, b.y + 18, Math.cos(a) * 205 * spdMult, Math.sin(a) * 205 * spdMult, 5.2, '#ff3b1f', 'spike');
+          this._spawnEnemyBullet(b.x + 46, b.y + 18, Math.cos(a) * 205 * spdMult, Math.sin(a) * 205 * spdMult, 5.2, '#ff0055', 'spike');
         }
       }
     }
@@ -750,7 +868,6 @@ export class GameEngine {
       const b = this.playerBullets.active[i];
       b.life -= dt;
 
-      // Tên lửa tự bẻ lái tìm mục tiêu gần nhất + thả vệt khói Neon
       if (b.kind === 'missile') {
         const target = this._findNearestEnemy(b.x, b.y);
         if (target) {
@@ -782,41 +899,87 @@ export class GameEngine {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
-      if (b.life <= 0 || b.y < -40 || b.y > this.h + 40 || b.x < -50 || b.x > this.w + 50) {
+      // Nảy tường cho Cyber Chakram
+      if (b.kind === 'chakram' && b.bouncesLeft > 0) {
+        if (b.x <= 16 && b.vx < 0) {
+          b.x = 16;
+          b.vx = -b.vx;
+          b.bouncesLeft -= 1;
+        } else if (b.x >= this.w - 16 && b.vx > 0) {
+          b.x = this.w - 16;
+          b.vx = -b.vx;
+          b.bouncesLeft -= 1;
+        }
+      }
+
+      if (b.life <= 0 || b.y < -45 || b.y > this.h + 45 || b.x < -55 || b.x > this.w + 55) {
         this.playerBullets.releaseAt(i);
         continue;
       }
 
-      let hitHandled = false;
+      let bulletRemoved = false;
 
-      // Va chạm kẻ địch thường
       for (let j = this.enemies.active.length - 1; j >= 0; j--) {
         const e = this.enemies.active[j];
+        if (b.lastHitId === e.uid) continue;
         if (Math.hypot(b.x - e.x, b.y - e.y) <= b.radius + e.radius) {
-          const { dmg, isCrit } = this._rollPlayerDamage(b.damage);
+          let baseDmg = b.damage;
+          if (b.kind === 'railgun' && e.type === 'cruiser') baseDmg *= 1.45;
+          const { dmg, isCrit } = this._rollPlayerDamage(baseDmg);
           this._onPlayerBulletImpact(b, e.x, e.y, dmg, e);
           this._damageEnemyAt(j, dmg, isCrit);
-          this.playerBullets.releaseAt(i);
-          hitHandled = true;
+          b.lastHitId = e.uid;
+          b.pierceLeft -= 1;
+          if (b.pierceLeft <= 0) {
+            this.playerBullets.releaseAt(i);
+            bulletRemoved = true;
+          }
           break;
         }
       }
-      if (hitHandled) continue;
+      if (bulletRemoved) continue;
 
-      // Va chạm Boss
-      if (this.boss && Math.hypot(b.x - this.boss.x, b.y - this.boss.y) <= b.radius + this.boss.radius * 0.86) {
-        const { dmg, isCrit } = this._rollPlayerDamage(b.damage);
+      if (this.boss && b.lastHitId !== -999 && Math.hypot(b.x - this.boss.x, b.y - this.boss.y) <= b.radius + this.boss.radius * 0.86) {
+        let baseDmg = b.damage;
+        if (b.kind === 'railgun') baseDmg *= 1.45;
+        const { dmg, isCrit } = this._rollPlayerDamage(baseDmg);
         this._onPlayerBulletImpact(b, b.x, b.y, dmg, null);
         this._damageBoss(dmg, isCrit);
-        this.playerBullets.releaseAt(i);
+        b.lastHitId = -999;
+        b.pierceLeft -= 1;
+        if (b.pierceLeft <= 0) {
+          this.playerBullets.releaseAt(i);
+        }
       }
     }
   }
 
   _onPlayerBulletImpact(bullet, hitX, hitY, dmg, primaryEnemy) {
     this._spawnBurst(hitX, hitY, bullet.color, 4, 120);
+    this._addFury(1.25);
 
-    // Nội tại Solar Flare: +25% sát thương nổ lan diện rộng (AoE)
+    // Nova Cannon: vòng nổ xung kích diện rộng
+    if (bullet.kind === 'nova') {
+      const ring = this.beams.acquire();
+      ring.kind = 'nova_ring';
+      ring.x1 = hitX;
+      ring.y1 = hitY;
+      ring.x2 = hitX;
+      ring.y2 = hitY;
+      ring.width = 86;
+      ring.color = '#ff8800';
+      ring.life = 0.24;
+      ring.maxLife = 0.24;
+
+      this._spawnBurst(hitX, hitY, '#ff6b00', 10, 190);
+      for (let k = this.enemies.active.length - 1; k >= 0; k--) {
+        const other = this.enemies.active[k];
+        if (other !== primaryEnemy && Math.hypot(other.x - hitX, other.y - hitY) <= 86) {
+          this._damageEnemyAt(k, dmg * 0.55, false);
+        }
+      }
+    }
+
     if (this.shipCfg.aoeBonus > 0) {
       const aoeDmg = dmg * this.shipCfg.aoeBonus;
       const aoeRadius = 64;
@@ -829,7 +992,6 @@ export class GameEngine {
       }
     }
 
-    // Đầu đạn Chain Lightning: giật sét lan sang 2-3 kẻ địch bên cạnh
     if (bullet.kind === 'lightning') {
       const effLv = this._getEffectiveWeaponLevel();
       const maxJumps = effLv >= 4 ? 3 : 2;
@@ -908,9 +1070,10 @@ export class GameEngine {
       this.enemies.releaseAt(index);
 
       this.score += score;
+      this._addFury(type === 'cruiser' ? 11 : 6);
       synth.playExplosion(type === 'cruiser');
       this._spawnBurst(ex, ey, col, type === 'cruiser' ? 22 : 13, 210);
-      this._maybeSpawnDrop(ex, ey, coins, type === 'cruiser' ? 0.34 : 0.18);
+      this._maybeSpawnDrop(ex, ey, coins, type === 'cruiser' ? 0.34 : 0.2);
     } else {
       synth.playHit();
     }
@@ -931,6 +1094,7 @@ export class GameEngine {
       this.score += b.score;
       this.runCoins += b.coins;
       storage.addCoins(b.coins);
+      this._addFury(35);
       this.boss = null;
       synth.playExplosion(true);
       this._triggerShake(0.55, 13);
@@ -938,7 +1102,6 @@ export class GameEngine {
       this._spawnBurst(bx, by, '#00f3ff', 32, 240);
       this._spawnFloatingText(bx, by, `+${b.coins} XU BOSS!`, '#ffd43b', 17);
 
-      // Thưởng rơi vật phẩm sau khi diệt Boss
       this._spawnDrop('power', bx - 32, by, 1);
       this._spawnDrop('shield', bx, by, 1);
       this._spawnDrop('emp', bx + 32, by, 1);
@@ -967,9 +1130,10 @@ export class GameEngine {
     d.vy = 85;
     d.value = value;
     d.life = 14;
+    d.magnetized = false;
   }
 
-  _spawnEnemyBullet(x, y, vx, vy, radius, color) {
+  _spawnEnemyBullet(x, y, vx, vy, radius, color, shape = 'spike') {
     const eb = this.enemyBullets.acquire();
     eb.x = x;
     eb.y = y;
@@ -977,6 +1141,7 @@ export class GameEngine {
     eb.vy = vy;
     eb.radius = radius;
     eb.color = color;
+    eb.shape = shape;
     eb.life = 8;
   }
 
@@ -992,15 +1157,31 @@ export class GameEngine {
         continue;
       }
 
-      if (Math.hypot(eb.x - this.player.x, eb.y - this.player.y) <= eb.radius + this.shipCfg.hitbox) {
+      const dist = Math.hypot(eb.x - this.player.x, eb.y - this.player.y);
+      if (this.player.furyActive && dist <= 38) {
+        // Hào quang Bất Tử tự thiêu hủy đạn địch chạm vào
+        this._spawnBurst(eb.x, eb.y, '#ffd43b', 3, 90);
+        this.enemyBullets.releaseAt(i);
+        continue;
+      }
+
+      if (dist <= eb.radius + this.shipCfg.hitbox) {
         this.enemyBullets.releaseAt(i);
         this._damagePlayer(18);
       }
     }
   }
 
-  _damagePlayer(amount) {
-    if (this.player.invulnTimer > 0) return;
+  _damagePlayer(rawAmount) {
+    if (this.player.furyActive || this.player.invulnTimer > 0) return;
+
+    // Nội tại Quantum Spectre: 22% né tránh đạn tự động
+    if (this.shipCfg.passiveKey === 'quantum_phase' && Math.random() < 0.22) {
+      this.player.invulnTimer = 0.55;
+      this._spawnBurst(this.player.x, this.player.y, '#a78bfa', 10, 140);
+      this._spawnFloatingText(this.player.x, this.player.y - 26, 'PHASE DODGE!', '#a78bfa', 12);
+      return;
+    }
 
     if (this.player.shields > 0) {
       this.player.shields -= 1;
@@ -1013,6 +1194,7 @@ export class GameEngine {
       return;
     }
 
+    const amount = Math.max(6, Math.round(rawAmount * (this.diffCfg.playerDamageTakenMult || 1)));
     this.player.hp = Math.max(0, this.player.hp - amount);
     this.player.invulnTimer = 0.85;
     this._triggerShake(0.28, 8);
@@ -1051,12 +1233,13 @@ export class GameEngine {
       const dy = this.player.y - d.y;
       const dist = Math.hypot(dx, dy);
 
-      // Xu tự động hút về tàu khi lọt vào từ trường
       if (d.kind === 'coin' && dist < magnetR && dist > 1) {
-        const pull = 390;
+        d.magnetized = true;
+        const pull = 400;
         d.vx = (dx / dist) * pull;
         d.vy = (dy / dist) * pull;
       } else {
+        d.magnetized = false;
         d.vx *= 0.96;
         d.vy = Math.min(115, d.vy + 45 * dt);
       }
@@ -1068,18 +1251,21 @@ export class GameEngine {
         if (d.kind === 'coin') {
           this.runCoins += d.value;
           storage.addCoins(d.value);
+          this._addFury(5.5);
           synth.playCoin();
-          this._spawnFloatingText(d.x, d.y - 10, `+${d.value}`, '#ffd43b', 11);
+          this._spawnFloatingText(d.x, d.y - 10, `+${d.value} XU`, '#00ffaa', 11);
         } else if (d.kind === 'power') {
+          this._addFury(10);
           if (this.player.tempPower < 3) {
             this.player.tempPower += 1;
-            this._spawnFloatingText(d.x, d.y - 14, `OVERDRIVE +1`, '#ff2e93', 13);
+            this._spawnFloatingText(d.x, d.y - 14, 'OVERDRIVE +1', '#ff2e93', 13);
           } else {
             this.score += 350;
             this._spawnFloatingText(d.x, d.y - 14, '+350 MAX PWR', '#ff2e93', 12);
           }
           synth.playPowerup();
         } else if (d.kind === 'shield') {
+          this._addFury(8);
           if (this.player.shields < this.player.maxShield) {
             this.player.shields += 1;
             this._spawnFloatingText(d.x, d.y - 14, '+1 SHIELD', '#00f3ff', 13);
@@ -1089,6 +1275,7 @@ export class GameEngine {
           }
           synth.playPowerup();
         } else if (d.kind === 'emp') {
+          this._addFury(8);
           if (this.player.empCount < 3) {
             this.player.empCount += 1;
             this._spawnFloatingText(d.x, d.y - 14, '+1 EMP BOMB', '#e879f9', 13);
@@ -1152,14 +1339,14 @@ export class GameEngine {
 
   _spawnFloatingText(x, y, text, color, size = 12) {
     const ft = this.floatingTexts.acquire();
-    ft.x = Math.max(40, Math.min(this.w - 40, x));
+    ft.x = Math.max(48, Math.min(this.w - 48, x));
     ft.y = y;
     ft.vy = -38;
     ft.text = text;
     ft.color = color;
     ft.size = size;
-    ft.life = 0.65;
-    ft.maxLife = 0.65;
+    ft.life = 0.72;
+    ft.maxLife = 0.72;
   }
 
   _triggerShake(duration, intensity) {
@@ -1177,6 +1364,9 @@ export class GameEngine {
       maxShield: this.player.maxShield,
       empCount: this.player.empCount,
       powerLevel: this._getEffectiveWeaponLevel(),
+      fury: Math.round(this.player.fury),
+      furyActive: this.player.furyActive,
+      difficulty: this.diffCfg,
       wave: this.wave,
       score: this.score,
       coins: storage.data.coins,
@@ -1206,9 +1396,13 @@ export class GameEngine {
     this.bg.draw(ctx);
 
     if (this.state !== 'menu') {
-      drawDrops(ctx, this.drops.active, this.time);
+      if (this.player.furyActive && this.player.hp > 0) {
+        drawFuryMegaLaser(ctx, this.player.x, this.player.y, this.shipCfg, this.time);
+      }
+
+      drawDrops(ctx, this.drops.active, this.time, this.player.x, this.player.y);
       drawBeams(ctx, this.beams.active);
-      drawPlayerBullets(ctx, this.playerBullets.active);
+      drawPlayerBullets(ctx, this.playerBullets.active, this.time);
 
       for (let i = 0; i < this.enemies.active.length; i++) {
         drawEnemy(ctx, this.enemies.active[i], this.time);
@@ -1217,18 +1411,21 @@ export class GameEngine {
         drawBoss(ctx, this.boss, this.time);
       }
 
-      drawEnemyBullets(ctx, this.enemyBullets.active);
+      drawEnemyBullets(ctx, this.enemyBullets.active, this.time);
 
       if (this.player.hp > 0) {
         drawPlayerShip(ctx, this.player.x, this.player.y, this.shipCfg, this.time, {
           shields: this.player.shields,
           invulnTimer: this.player.invulnTimer,
           showHitbox: this.input.isDragging,
+          furyActive: this.player.furyActive,
+          furyRatio: this.player.fury / 100,
         });
       }
 
       drawParticles(ctx, this.particles.active);
       drawFloatingTexts(ctx, this.floatingTexts.active);
+      drawWatermark(ctx, this.h);
     }
 
     ctx.restore();

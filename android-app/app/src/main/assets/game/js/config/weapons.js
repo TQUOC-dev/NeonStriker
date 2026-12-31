@@ -1,6 +1,5 @@
 /**
- * Cấu hình 5 loại đầu đạn Neon rực rỡ & bảng nâng cấp vĩnh viễn Lv.1 -> Lv.5.
- * Bậc sức mạnh trong trận = weaponLevel + temporaryPowerOrb (tối đa +3).
+ * Cấu hình 8 loại đầu đạn Neon rực rỡ & bảng nâng cấp vĩnh viễn Lv.1 -> Lv.5.
  */
 export const WEAPONS_CONFIG = {
   plasma: {
@@ -61,6 +60,42 @@ export const WEAPONS_CONFIG = {
     baseCooldown: 0.23,
     baseDamage: 22,
     upgradeCosts: [0, 240, 460, 750, 1150],
+    maxLevel: 5,
+  },
+  chakram: {
+    id: 'chakram',
+    name: 'Cyber Chakram',
+    shortName: 'CHAKRAM',
+    color: '#2dd4bf',
+    glowColor: '#5eead4',
+    desc: 'Phi tiêu vòng xoay nảy cạnh màn hình và xuyên qua tối đa 3 mục tiêu.',
+    baseCooldown: 0.26,
+    baseDamage: 23,
+    upgradeCosts: [0, 240, 480, 780, 1180],
+    maxLevel: 5,
+  },
+  nova: {
+    id: 'nova',
+    name: 'Nova Cannon',
+    shortName: 'NOVA',
+    color: '#ff6b00',
+    glowColor: '#ffaa00',
+    desc: 'Pháo cầu năng lượng rực cháy phát nổ vòng xung kích gây sát thương diện rộng.',
+    baseCooldown: 0.34,
+    baseDamage: 32,
+    upgradeCosts: [0, 260, 520, 820, 1250],
+    maxLevel: 5,
+  },
+  railgun: {
+    id: 'railgun',
+    name: 'Hyper Railgun',
+    shortName: 'RAILGUN',
+    color: '#60a5fa',
+    glowColor: '#ffffff',
+    desc: 'Đạn điện từ siêu thanh xuyên giáp, gây +45% sát thương lên Boss & Cruiser.',
+    baseCooldown: 0.3,
+    baseDamage: 36,
+    upgradeCosts: [0, 280, 560, 880, 1350],
     maxLevel: 5,
   },
 };

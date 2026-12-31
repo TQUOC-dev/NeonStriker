@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#050311" />
-  <title>NEON STRIKER</title>
+  <title>NEON STRIKER • By TQuoc</title>
   <link rel="stylesheet" href="css/neon.css" />
 </head>
 <body>
@@ -34,10 +34,20 @@
                 <div id="hud-shields" class="shield-pips"></div>
                 <span id="hud-power-badge" class="power-badge">PWR Lv.1</span>
               </div>
+              <div class="fury-row">
+                <span class="fury-label">NỘ</span>
+                <div class="fury-bar-track">
+                  <div id="hud-fury-fill" class="fury-bar-fill"></div>
+                </div>
+                <span id="hud-fury-text" class="fury-text">0%</span>
+              </div>
             </div>
 
             <div class="hud-center-meta">
-              <div id="hud-wave" class="wave-pill">WAVE 1</div>
+              <div class="wave-meta-row">
+                <div id="hud-wave" class="wave-pill">WAVE 1</div>
+                <div id="hud-diff" class="diff-pill">T.BÌNH</div>
+              </div>
               <div id="hud-score" class="score-text">000000</div>
             </div>
 
@@ -99,7 +109,8 @@
 
           <div class="menu-hero">
             <div class="hero-kicker">CYBERNETIC SPACE SHOOTER</div>
-            <h1 class="game-title" data-text="NEON STRIKER">NEON<br /><span>STRIKER</span></h1>
+            <h1 class="game-title" data-text="NEON STRIKER">NEON <span>STRIKER</span></h1>
+            <div class="author-badge">By TQuoc</div>
             <div class="highscore-chip">
               <span>HIGH SCORE</span>
               <strong id="menu-highscore">0</strong>
@@ -107,12 +118,21 @@
           </div>
 
           <div class="menu-ship-card">
-            <canvas id="menu-ship-canvas" width="140" height="120"></canvas>
+            <canvas id="menu-ship-canvas" width="128" height="106"></canvas>
             <div class="menu-ship-info">
               <div class="ship-tag">ACTIVE FIGHTER</div>
               <div id="menu-ship-name" class="ship-title">Cyber Dart</div>
               <div id="menu-weapon-chip" class="weapon-chip">Plasma • Lv.1</div>
             </div>
+          </div>
+
+          <!-- DIFFICULTY SELECTOR -->
+          <div class="difficulty-box">
+            <div class="difficulty-head">
+              <span>CẤP ĐỘ CHƠI</span>
+            </div>
+            <div id="difficulty-grid" class="difficulty-grid"></div>
+            <div id="difficulty-desc" class="difficulty-desc">Cân bằng chuẩn • Thưởng Điểm x1.0 • Xu x1.0</div>
           </div>
 
           <div class="menu-cta-group">
@@ -125,7 +145,7 @@
           </div>
 
           <div class="menu-footer-hint">
-            Kéo 1 ngón tay bất kỳ đâu để né đạn • Tàu tự động bắn
+            Kéo 1 ngón tay để né đạn đỏ • Ăn hạt vàng xanh tích Nộ • <strong>By TQuoc</strong>
           </div>
         </div>
 
@@ -141,7 +161,7 @@
           </div>
 
           <div class="hangar-preview-box">
-            <canvas id="hangar-preview-canvas" width="400" height="175"></canvas>
+            <canvas id="hangar-preview-canvas" width="400" height="156"></canvas>
             <div class="preview-caption">
               <span id="preview-ship-badge" class="preview-badge">CYBER DART</span>
               <span id="preview-weapon-badge" class="preview-badge alt">PLASMA Lv.1</span>
@@ -149,8 +169,8 @@
           </div>
 
           <div class="hangar-tabs">
-            <button id="tab-ships" class="tab-btn active" type="button">PHI THUYỀN (5)</button>
-            <button id="tab-weapons" class="tab-btn" type="button">ĐẦU ĐẠN (5)</button>
+            <button id="tab-ships" class="tab-btn active" type="button">PHI THUYỀN (10)</button>
+            <button id="tab-weapons" class="tab-btn" type="button">ĐẦU ĐẠN (8)</button>
           </div>
 
           <div id="hangar-list" class="hangar-list"></div>
@@ -172,7 +192,7 @@
         <!-- GAME OVER MODAL -->
         <div id="gameover-modal" class="modal-backdrop hidden">
           <div class="neon-modal gameover">
-            <div class="go-kicker">MISSION TERMINATED</div>
+            <div class="go-kicker">MISSION TERMINATED • BY TQUOC</div>
             <h3>GAME OVER</h3>
             <div class="go-stats">
               <div class="stat-box">

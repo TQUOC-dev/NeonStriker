@@ -1,5 +1,6 @@
 import { SHIPS_CONFIG } from '../config/ships.js';
 import { WEAPONS_CONFIG } from '../config/weapons.js';
+import { DIFFICULTIES_CONFIG } from '../config/difficulties.js';
 
 const STORAGE_KEY = 'neon_striker_save_v1';
 
@@ -9,12 +10,16 @@ const DEFAULT_SAVE = {
   unlockedShips: ['cyber_dart'],
   selectedShip: 'cyber_dart',
   selectedWeapon: 'plasma',
+  difficulty: 'normal',
   weaponLevels: {
     plasma: 1,
     spread: 1,
     laser: 1,
     missile: 1,
     lightning: 1,
+    chakram: 1,
+    nova: 1,
+    railgun: 1,
   },
   soundEnabled: true,
   githubRepo: 'TQUOC-dev/NeonStriker',
@@ -42,6 +47,9 @@ function sanitizeSave(raw) {
   }
   if (WEAPONS_CONFIG[raw.selectedWeapon]) {
     data.selectedWeapon = raw.selectedWeapon;
+  }
+  if (DIFFICULTIES_CONFIG[raw.difficulty]) {
+    data.difficulty = raw.difficulty;
   }
 
   if (raw.weaponLevels && typeof raw.weaponLevels === 'object') {
@@ -79,9 +87,7 @@ class SaveManager {
       if (raw) {
         return sanitizeSave(JSON.parse(raw));
       }
-    } catch (_) {
-      // Fallback sang mặc định nếu dữ liệu cũ bị lỗi
-    }
+    } catch (_) {}
     return cloneDefault();
   }
 
@@ -137,6 +143,13 @@ class SaveManager {
   selectWeapon(weaponId) {
     if (!WEAPONS_CONFIG[weaponId]) return false;
     this.data.selectedWeapon = weaponId;
+    this.save();
+    return true;
+  }
+
+  setDifficulty(diffId) {
+    if (!DIFFICULTIES_CONFIG[diffId]) return false;
+    this.data.difficulty = diffId;
     this.save();
     return true;
   }
