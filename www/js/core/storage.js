@@ -5,8 +5,8 @@ import { DIFFICULTIES_CONFIG } from '../config/difficulties.js';
 const STORAGE_KEY = 'neon_striker_save_v1';
 
 const DEFAULT_SAVE = {
-  coins: 999999,
-  starter999999Granted: true,
+  coins: 9999999,
+  starter9999999Granted: true,
   highScore: 0,
   unlockedShips: ['cyber_dart'],
   selectedShip: 'cyber_dart',
@@ -35,9 +35,9 @@ function sanitizeSave(raw) {
   if (!raw || typeof raw !== 'object') return data;
 
   if (Number.isFinite(raw.coins) && raw.coins >= 0) data.coins = Math.floor(raw.coins);
-  if (raw.starter999999Granted !== true) {
-    data.coins = Math.max(data.coins, 999999);
-    data.starter999999Granted = true;
+  if (raw.starter9999999Granted !== true) {
+    data.coins = Math.max(data.coins, 9999999);
+    data.starter9999999Granted = true;
   }
   if (Number.isFinite(raw.highScore) && raw.highScore >= 0) data.highScore = Math.floor(raw.highScore);
 
@@ -83,17 +83,26 @@ class SaveManager {
       if (window.NeonNative && typeof window.NeonNative.loadSave === 'function') {
         const nativeRaw = window.NeonNative.loadSave();
         if (nativeRaw) {
-          const parsed = sanitizeSave(JSON.parse(nativeRaw));
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-          return parsed;
+          const parsedRaw = JSON.parse(nativeRaw);
+          const sanitized = sanitizeSave(parsedRaw);
+          const json = JSON.stringify(sanitized);
+          localStorage.setItem(STORAGE_KEY, json);
+          if (parsedRaw.starter9999999Granted !== true && typeof window.NeonNative.writeSave === 'function') {
+            window.NeonNative.writeSave(json);
+          }
+          return sanitized;
         }
       }
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsedRaw = JSON.parse(raw);
         const sanitized = sanitizeSave(parsedRaw);
-        if (parsedRaw.starter999999Granted !== true) {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+        if (parsedRaw.starter9999999Granted !== true) {
+          const json = JSON.stringify(sanitized);
+          localStorage.setItem(STORAGE_KEY, json);
+          if (window.NeonNative && typeof window.NeonNative.writeSave === 'function') {
+            window.NeonNative.writeSave(json);
+          }
         }
         return sanitized;
       }

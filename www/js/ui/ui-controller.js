@@ -223,6 +223,8 @@ export class UIController {
 
     this.el.btnOtaInstall.addEventListener('click', () => {
       synth.playClick();
+      this.el.otaStatusBox.textContent =
+        'Đang tải bản cập nhật APK về máy... (Nếu Android hỏi quyền Cài ứng dụng không rõ nguồn gốc lần đầu, hãy bật Cho phép rồi bấm Cài đặt lại)';
       this.updater.installLatest(this.lastCheckResult);
     });
   }
