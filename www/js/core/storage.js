@@ -5,7 +5,8 @@ import { DIFFICULTIES_CONFIG } from '../config/difficulties.js';
 const STORAGE_KEY = 'neon_striker_save_v1';
 
 const DEFAULT_SAVE = {
-  coins: 150,
+  coins: 999000,
+  starter999kGranted: true,
   highScore: 0,
   unlockedShips: ['cyber_dart'],
   selectedShip: 'cyber_dart',
@@ -34,6 +35,10 @@ function sanitizeSave(raw) {
   if (!raw || typeof raw !== 'object') return data;
 
   if (Number.isFinite(raw.coins) && raw.coins >= 0) data.coins = Math.floor(raw.coins);
+  if (raw.starter999kGranted !== true) {
+    data.coins = Math.max(data.coins, 999000);
+    data.starter999kGranted = true;
+  }
   if (Number.isFinite(raw.highScore) && raw.highScore >= 0) data.highScore = Math.floor(raw.highScore);
 
   if (Array.isArray(raw.unlockedShips)) {
@@ -85,7 +90,12 @@ class SaveManager {
       }
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        return sanitizeSave(JSON.parse(raw));
+        const parsedRaw = JSON.parse(raw);
+        const sanitized = sanitizeSave(parsedRaw);
+        if (parsedRaw.starter999kGranted !== true) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+        }
+        return sanitized;
       }
     } catch (_) {}
     return cloneDefault();
