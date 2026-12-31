@@ -609,12 +609,19 @@ html, body {
   text-shadow: 0 0 10px rgba(255, 212, 59, 0.75);
 }
 
+.bottom-author {
+  display: block;
+  text-align: center;
+  margin-top: 8px;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
 .highscore-chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   margin-top: 7px;
-  margin-left: 8px;
   padding: 4px 12px;
   border-radius: 999px;
   background: rgba(184, 41, 255, 0.16);
