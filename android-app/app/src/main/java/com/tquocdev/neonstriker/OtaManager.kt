@@ -79,17 +79,45 @@ class OtaManager(private val ctx: Context) {
         }
     }
 
+    fun isAllowedUpdateUrl(rawUrl: String): Boolean = try {
+        val u = URL(rawUrl.trim())
+        val host = u.host.lowercase()
+        u.protocol.equals("https", ignoreCase = true) && (
+            host == "github.com" ||
+                host.endsWith(".github.com") ||
+                host.endsWith(".githubusercontent.com")
+            )
+    } catch (_: Exception) {
+        false
+    }
+
     fun download(url: String, out: File) {
-        val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 25000
-            instanceFollowRedirects = true
-        }
-        try {
-            if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
-            c.inputStream.use { ins -> out.outputStream().use { ins.copyTo(it) } }
-        } finally {
-            c.disconnect()
+        var currentUrl = url.trim()
+        var redirects = 0
+        while (true) {
+            if (!isAllowedUpdateUrl(currentUrl)) {
+                throw SecurityException("Blocked untrusted update URL: $currentUrl")
+            }
+            val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 25000
+                instanceFollowRedirects = false
+            }
+            try {
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val location = c.getHeaderField("Location")
+                        ?: throw IllegalStateException("Redirect missing Location header")
+                    if (++redirects > 5) throw IllegalStateException("Too many redirects")
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    continue
+                }
+                if (code != 200) throw IllegalStateException("HTTP $code")
+                c.inputStream.use { ins -> out.outputStream().use { ins.copyTo(it) } }
+                return
+            } finally {
+                c.disconnect()
+            }
         }
     }
 

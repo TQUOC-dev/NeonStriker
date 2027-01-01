@@ -55,6 +55,7 @@ class NativeBridge(private val act: MainActivity, private val ota: OtaManager) {
 
     @JavascriptInterface
     fun downloadAndInstallApk(apkUrl: String) {
+        if (!ota.isAllowedUpdateUrl(apkUrl)) return
         thread(name = "neon-apk-update") {
             try {
                 val dir = File(act.cacheDir, "updates").apply { mkdirs() }

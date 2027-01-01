@@ -9,6 +9,12 @@ android-app/app/src/main/assets/
 releases/
 *.apk
 *.aab
+# Secrets & Keystores
 *.jks
 *.keystore
+*.p12
+*.pem
+keystore.properties
+.env
+.env.*
 __pycache__/
